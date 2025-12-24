@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能家居控制中心</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 20px;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+        .device-card {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 15px;
+            background-color: #f9f9f9;
+            position: relative;
+        }
+        .device-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #eee;
+        }
+        .device-title {
+            font-weight: bold;
+            color: #333;
+            font-size: 1.2em;
+        }
+        .device-status {
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+        .status-active {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        .status-inactive {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+        .status-alert {
+            background-color: #fff3cd;
+            color: #856404;
+        }
+        .data-item {
+            display: flex;
+            justify-content: space-between;
+            margin: 8px 0;
+            padding: 5px 0;
+        }
+        .label {
+            font-weight: bold;
+            color: #555;
+        }
+        .value {
+            color: #007bff;
+            font-weight: bold;
+        }
+        .control-panel {
+            margin-top: 15px;
+            padding-top: 15px;
+            border-top: 1px solid #eee;
+        }
+        .control-btn {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            border: none;
+            border-radius: 4px;
+            background-color: #007bff;
+            color: white;
+            cursor: pointer;
+            text-align: center;
+        }
+        .control-btn:hover {
+            background-color: #0056b3;
+        }
+        .control-btn:disabled {
+            background-color: #6c757d;
+            cursor: not-allowed;
+        }
+        .timestamp {
+            color: #888;
+            font-size: 0.8em;
+            text-align: right;
+            margin-top: 10px;
+        }
+        .status {
+            text-align: center;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .connected {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .disconnected {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .nav-links {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .nav-link {
+            padding: 10px 20px;
+            background-color: #007bff;
+            color: white;
+            text-decoration: none;
+            border-radius: 4px;
+        }
+        .nav-link:hover {
+            background-color: #0056b3;
+        }
+        .alert {
+            background-color: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>智能家居控制中心</h1>
+        
+        <div id="connectionStatus" class="status disconnected">
+            连接状态: 未连接
+        </div>
+        
+        <div id="alertMessage" class="alert">
+            检测到烟雾异常！请立即处理！
+        </div>
+        
+        <div class="nav-links">
+            <a href="/visualization.html" class="nav-link">数据可视化图表</a>
+            <a href="#" class="nav-link" id="refreshBtn">刷新数据</a>
+        </div>
+        
+        <div class="dashboard">
+            <!-- 温湿度传感器 -->
+            <div class="device-card">
+                <div class="device-header">
+                    <div class="device-title">温湿度传感器</div>
+                    <div id="tempHumidityStatus" class="device-status status-inactive">离线</div>
+                </div>
+                <div class="data-item">
+                    <span class="label">设备ID:</span>
+                    <span id="tempHumidityDeviceId" class="value">--</span>
+                </div>
+                <div class="data-item">
+                    <span class="label">温度:</span>
+                    <span id="temperatureValue" class="value">--</span> °C
+                </div>
+                <div class="data-item">
+                    <span class="label">湿度:</span>
+                    <span id="humidityValue" class="value">--</span> %
+                </div>
+                <div class="timestamp">
+                    更新时间: <span id="tempHumidityTime">--</span>
+                </div>
+            </div>
+            
+            <!-- 光照传感器 -->
+            <div class="device-card">
+                <div class="device-header">
+                    <div class="device-title">光照传感器</div>
+                    <div id="lightStatus" class="device-status status-inactive">离线</div>
+                </div>
+                <div class="data-item">
+                    <span class="label">设备ID:</span>
+                    <span id="lightDeviceId" class="value">--</span>
+                </div>
+                <div class="data-item">
+                    <span class="label">光照强度:</span>
+                    <span id="lightValue" class="value">--</span> lux
+                </div>
+                <div class="control-panel">
+                    <button id="autoLightBtn" class="control-btn" disabled>自动调节灯光</button>
+                </div>
+                <div class="timestamp">
+                    更新时间: <span id="lightTime">--</span>
+                </div>
+            </div>
+            
+            <!-- 烟雾传感器 -->
+            <div class="device-card">
+                <div class="device-header">
+                    <div class="device-title">烟雾传感器</div>
+                    <div id="smokeStatus" class="device-status status-inactive">离线</div>
+                </div>
+                <div class="data-item">
+                    <span class="label">设备ID:</span>
+                    <span id="smokeDeviceId" class="value">--</span>
+                </div>
+                <div class="data-item">
+                    <span class="label">烟雾浓度:</span>
+                    <span id="smokeValue" class="value">--</span>
+                </div>
+                <div class="timestamp">
+                    更新时间: <span id="smokeTime">--</span>
+                </div>
+            </div>
+            
+            <!-- 人体感应传感器 -->
+            <div class="device-card">
+                <div class="device-header">
+                    <div class="device-title">人体感应传感器</div>
+                    <div id="motionStatus" class="device-status status-inactive">离线</div>
+                </div>
+                <div class="data-item">
+                    <span class="label">设备ID:</span>
+                    <span id="motionDeviceId" class="value">--</span>
+                </div>
+                <div class="data-item">
+                    <span class="label">状态:</span>
+                    <span id="motionValue" class="value">--</span>
+                </div>
+                <div class="timestamp">
+                    更新时间: <span id="motionTime">--</span>
+                </div>
+            </div>
+            
+            <!-- 门磁传感器 -->
+            <div class="device-card">
+                <div class="device-header">
+                    <div class="device-title">智能门锁</div>
+                    <div id="doorStatus" class="device-status status-inactive">离线</div>
+                </div>
+                <div class="data-item">
+                    <span class="label">设备ID:</span>
+                    <span id="doorDeviceId" class="value">--</span>
+                </div>
+                <div class="data-item">
+                    <span class="label">门状态:</span>
+                    <span id="doorValue" class="value">--</span>
+                </div>
+                <div class="control-panel">
+                    <button id="lockBtn" class="control-btn" disabled>上锁</button>
+                    <button id="unlockBtn" class="control-btn" disabled>开锁</button>
+                </div>
+                <div class="timestamp">
+                    更新时间: <span id="doorTime">--</span>
+                </div>
+            </div>
+            
+            <!-- 智能开关 -->
+            <div class="device-card">
+                <div class="device-header">
+                    <div class="device-title">智能开关</div>
+                    <div id="switchStatus" class="device-status status-inactive">离线</div>
+                </div>
+                <div class="data-item">
+                    <span class="label">设备ID:</span>
+                    <span id="switchDeviceId" class="value">--</span>
+                </div>
+                <div class="data-item">
+                    <span class="label">开关状态:</span>
+                    <span id="switchValue" class="value">--</span>
+                </div>
+                <div class="control-panel">
+                    <button id="switchOnBtn" class="control-btn" disabled>开启</button>
+                    <button id="switchOffBtn" class="control-btn" disabled>关闭</button>
+                </div>
+                <div class="timestamp">
+                    更新时间: <span id="switchTime">--</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        
+        // 获取所有DOM元素
+        const connectionStatus = document.getElementById('connectionStatus');
+        const alertMessage = document.getElementById('alertMessage');
+        
+        // 设备状态元素
+        const tempHumidityStatus = document.getElementById('tempHumidityStatus');
+        const lightStatus = document.getElementById('lightStatus');
+        const smokeStatus = document.getElementById('smokeStatus');
+        const motionStatus = document.getElementById('motionStatus');
+        const doorStatus = document.getElementById('doorStatus');
+        const switchStatus = document.getElementById('switchStatus');
+        
+        // 数据显示元素
+        const tempHumidityDeviceId = document.getElementById('tempHumidityDeviceId');
+        const temperatureValue = document.getElementById('temperatureValue');
+        const humidityValue = document.getElementById('humidityValue');
+        const tempHumidityTime = document.getElementById('tempHumidityTime');
+        
+        const lightDeviceId = document.getElementById('lightDeviceId');
+        const lightValue = document.getElementById('lightValue');
+        const lightTime = document.getElementById('lightTime');
+        
+        const smokeDeviceId = document.getElementById('smokeDeviceId');
+        const smokeValue = document.getElementById('smokeValue');
+        const smokeTime = document.getElementById('smokeTime');
+        
+        const motionDeviceId = document.getElementById('motionDeviceId');
+        const motionValue = document.getElementById('motionValue');
+        const motionTime = document.getElementById('motionTime');
+        
+        const doorDeviceId = document.getElementById('doorDeviceId');
+        const doorValue = document.getElementById('doorValue');
+        const doorTime = document.getElementById('doorTime');
+        
+        const switchDeviceId = document.getElementById('switchDeviceId');
+        const switchValue = document.getElementById('switchValue');
+        const switchTime = document.getElementById('switchTime');
+        
+        // 控制按钮
+        const lockBtn = document.getElementById('lockBtn');
+        const unlockBtn = document.getElementById('unlockBtn');
+        const switchOnBtn = document.getElementById('switchOnBtn');
+        const switchOffBtn = document.getElementById('switchOffBtn');
+        const autoLightBtn = document.getElementById('autoLightBtn');
+        const refreshBtn = document.getElementById('refreshBtn');
+        
+        // 设备在线状态跟踪
+        const deviceStatus = {
+            temperature: false,
+            light: false,
+            smoke: false,
+            motion: false,
+            door: false,
+            switch: false
+        };
+        
+        // 更新连接状态显示
+        function updateConnectionStatus(connected) {
+            if (connected) {
+                connectionStatus.textContent = '连接状态: 已连接';
+                connectionStatus.className = 'status connected';
+            } else {
+                connectionStatus.textContent = '连接状态: 未连接';
+                connectionStatus.className = 'status disconnected';
+            }
+        }
+        
+        // 格式化时间戳
+        function formatTimestamp(timestamp) {
+            const date = new Date(timestamp);
+            return date.toLocaleString('zh-CN');
+        }
+        
+        // 更新设备状态
+        function updateDeviceStatus(deviceType, online) {
+            deviceStatus[deviceType] = online;
+            const statusElement = {
+                'temperature': tempHumidityStatus,
+                'light': lightStatus,
+                'smoke': smokeStatus,
+                'motion': motionStatus,
+                'door': doorStatus,
+                'switch': switchStatus
+            }[deviceType];
+            
+            if (statusElement) {
+                statusElement.className = `device-status ${online ? 'status-active' : 'status-inactive'}`;
+                statusElement.textContent = online ? '在线' : '离线';
+                
+                // 启用/禁用控制按钮
+                updateControlButtons(deviceType, online);
+            }
+        }
+        
+        // 启用/禁用控制按钮
+        function updateControlButtons(deviceType, enabled) {
+            switch(deviceType) {
+                case 'door':
+                    lockBtn.disabled = !enabled;
+                    unlockBtn.disabled = !enabled;
+                    break;
+                case 'switch':
+                    switchOnBtn.disabled = !enabled;
+                    switchOffBtn.disabled = !enabled;
+                    break;
+                case 'light':
+                    autoLightBtn.disabled = !enabled;
+                    break;
+            }
+        }
+        
+        // 显示烟雾警报
+        function showSmokeAlert(value) {
+            if (value > 50) {  // 假设烟雾值超过50为异常
+                alertMessage.style.display = 'block';
+            } else {
+                alertMessage.style.display = 'none';
+            }
+        }
+        
+        // 处理传感器数据
+        function handleSensorData(data) {
+            if (data.deviceType === 'temperature') {
+                tempHumidityDeviceId.textContent = data.deviceId;
+                temperatureValue.textContent = data.temperature;
+                humidityValue.textContent = data.humidity;
+                tempHumidityTime.textContent = formatTimestamp(data.ts);
+                updateDeviceStatus('temperature', true);
+            } else if (data.deviceType === 'light') {
+                lightDeviceId.textContent = data.deviceId;
+                lightValue.textContent = data.light;
+                lightTime.textContent = formatTimestamp(data.ts);
+                updateDeviceStatus('light', true);
+            } else if (data.deviceType === 'smoke') {
+                smokeDeviceId.textContent = data.deviceId;
+                smokeValue.textContent = data.smoke;
+                smokeTime.textContent = formatTimestamp(data.ts);
+                updateDeviceStatus('smoke', true);
+                showSmokeAlert(parseFloat(data.smoke));
+            } else if (data.deviceType === 'motion') {
+                motionDeviceId.textContent = data.deviceId;
+                motionValue.textContent = data.motion ? '检测到人体' : '无检测';
+                motionTime.textContent = formatTimestamp(data.ts);
+                updateDeviceStatus('motion', true);
+            } else if (data.deviceType === 'door') {
+                doorDeviceId.textContent = data.deviceId;
+                doorValue.textContent = data.doorStatus ? '已开启' : '已关闭';
+                doorTime.textContent = formatTimestamp(data.ts);
+                updateDeviceStatus('door', true);
+            } else if (data.deviceType === 'switch') {
+                switchDeviceId.textContent = data.deviceId;
+                switchValue.textContent = data.switchStatus ? '开启' : '关闭';
+                switchTime.textContent = formatTimestamp(data.ts);
+                updateDeviceStatus('switch', true);
+            }
+        }
+        
+        // 发送控制命令
+        function sendControlCommand(topic, payload) {
+            socket.emit('control_command', {
+                topic: topic,
+                payload: payload
+            });
+        }
+        
+        // 按钮事件监听
+        lockBtn.addEventListener('click', () => {
+            sendControlCommand('iot/control/door', {
+                deviceId: 'door-sensor-001',
+                action: 'lock',
+                ts: Date.now()
+            });
+        });
+        
+        unlockBtn.addEventListener('click', () => {
+            sendControlCommand('iot/control/door', {
+                deviceId: 'door-sensor-001',
+                action: 'unlock',
+                ts: Date.now()
+            });
+        });
+        
+        switchOnBtn.addEventListener('click', () => {
+            sendControlCommand('iot/control/switch', {
+                deviceId: 'switch-001',
+                action: 'on',
+                ts: Date.now()
+            });
+        });
+        
+        switchOffBtn.addEventListener('click', () => {
+            sendControlCommand('iot/control/switch', {
+                deviceId: 'switch-001',
+                action: 'off',
+                ts: Date.now()
+            });
+        });
+        
+        autoLightBtn.addEventListener('click', () => {
+            sendControlCommand('iot/control/light', {
+                deviceId: 'light-001',
+                action: 'auto',
+                ts: Date.now()
+            });
+        });
+        
+        refreshBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            location.reload();
+        });
+        
+        // Socket.IO 事件处理
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            updateConnectionStatus(true);
+        });
+        
+        socket.on('disconnect', () => {
+            console.log('Disconnected from server');
+            updateConnectionStatus(false);
+            // 将所有设备标记为离线
+            Object.keys(deviceStatus).forEach(deviceType => {
+                updateDeviceStatus(deviceType, false);
+            });
+        });
+        
+        socket.on('data', (data) => {
+            console.log('Received data:', data);
+            handleSensorData(data);
+        });
+        
+        // 初始连接状态
+        updateConnectionStatus(socket.connected);
+    </script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IoT 实时数据监控</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 20px;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        .data-card {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 10px 0;
+            background-color: #f9f9f9;
+        }
+        .data-item {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+        }
+        .label {
+            font-weight: bold;
+            color: #555;
+        }
+        .value {
+            color: #007bff;
+            font-weight: bold;
+        }
+        .timestamp {
+            color: #888;
+            font-size: 0.9em;
+            text-align: right;
+            margin-top: 10px;
+        }
+        .status {
+            text-align: center;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .connected {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .disconnected {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        #dataContainer {
+            margin-top: 20px;
+        }
+        .nav-link {
+            display: block;
+            text-align: center;
+            margin: 20px 0;
+            padding: 10px;
+            background-color: #007bff;
+            color: white;
+            text-decoration: none;
+            border-radius: 4px;
+        }
+        .nav-link:hover {
+            background-color: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>IoT 实时数据监控</h1>
+        
+        <a href="/visualization.html" class="nav-link">查看数据可视化图表</a>
+        
+        <div id="connectionStatus" class="status disconnected">
+            连接状态: 未连接
+        </div>
+        
+        <div id="latestData" class="data-card" style="display: none;">
+            <h2>最新数据</h2>
+            <div class="data-item">
+                <span class="label">设备ID:</span>
+                <span id="deviceId" class="value"></span>
+            </div>
+            <div class="data-item">
+                <span class="label">温度:</span>
+                <span id="temperature" class="value"></span> °C
+            </div>
+            <div class="data-item">
+                <span class="label">湿度:</span>
+                <span id="humidity" class="value"></span> %
+            </div>
+            <div class="timestamp">
+                更新时间: <span id="timestamp"></span>
+            </div>
+        </div>
+        
+        <h2>历史数据</h2>
+        <div id="dataContainer"></div>
+    </div>
+
+    <script>
+        const socket = io();
+        
+        const connectionStatus = document.getElementById('connectionStatus');
+        const latestData = document.getElementById('latestData');
+        const dataContainer = document.getElementById('dataContainer');
+        
+        // 更新连接状态显示
+        function updateConnectionStatus(connected) {
+            if (connected) {
+                connectionStatus.textContent = '连接状态: 已连接';
+                connectionStatus.className = 'status connected';
+            } else {
+                connectionStatus.textContent = '连接状态: 未连接';
+                connectionStatus.className = 'status disconnected';
+            }
+        }
+        
+        // 格式化时间戳
+        function formatTimestamp(timestamp) {
+            const date = new Date(timestamp);
+            return date.toLocaleString('zh-CN');
+        }
+        
+        // 显示数据
+        function displayData(data) {
+            // 更新最新数据
+            document.getElementById('deviceId').textContent = data.deviceId;
+            document.getElementById('temperature').textContent = data.temperature;
+            document.getElementById('humidity').textContent = data.humidity;
+            document.getElementById('timestamp').textContent = formatTimestamp(data.ts);
+            
+            latestData.style.display = 'block';
+            
+            // 添加到历史数据
+            const dataCard = document.createElement('div');
+            dataCard.className = 'data-card';
+            dataCard.innerHTML = `
+                <div class="data-item">
+                    <span class="label">设备ID:</span>
+                    <span class="value">${data.deviceId}</span>
+                </div>
+                <div class="data-item">
+                    <span class="label">温度:</span>
+                    <span class="value">${data.temperature}</span> °C
+                </div>
+                <div class="data-item">
+                    <span class="label">湿度:</span>
+                    <span class="value">${data.humidity}</span> %
+                </div>
+                <div class="timestamp">
+                    更新时间: ${formatTimestamp(data.ts)}
+                </div>
+            `;
+            
+            dataContainer.insertBefore(dataCard, dataContainer.firstChild);
+            
+            // 限制历史数据数量
+            if (dataContainer.children.length > 50) {
+                dataContainer.removeChild(dataContainer.lastChild);
+            }
+        }
+        
+        // Socket.IO 事件处理
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            updateConnectionStatus(true);
+        });
+        
+        socket.on('disconnect', () => {
+            console.log('Disconnected from server');
+            updateConnectionStatus(false);
+        });
+        
+        socket.on('data', (data) => {
+            console.log('Received data:', data);
+            displayData(data);
+        });
+        
+        // 初始连接状态
+        updateConnectionStatus(socket.connected);
+    </script>
+</body>
+</html>

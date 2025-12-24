@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能家居数据可视化</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 20px;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        .chart-container {
+            position: relative;
+            height: 400px;
+            margin-bottom: 30px;
+        }
+        .status {
+            text-align: center;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .connected {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .disconnected {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        button {
+            padding: 10px 15px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #6c757d;
+            cursor: not-allowed;
+        }
+        .data-info {
+            display: flex;
+            justify-content: space-around;
+            margin: 20px 0;
+            text-align: center;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .info-card {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 15px;
+            min-width: 150px;
+            margin: 0 5px;
+        }
+        .info-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #007bff;
+        }
+        .info-label {
+            color: #6c757d;
+        }
+        .chart-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(600px, 1fr));
+            gap: 20px;
+        }
+        .nav-links {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .nav-link {
+            padding: 10px 20px;
+            background-color: #28a745;
+            color: white;
+            text-decoration: none;
+            border-radius: 4px;
+        }
+        .nav-link:hover {
+            background-color: #218838;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>智能家居数据可视化</h1>
+        
+        <div id="connectionStatus" class="status disconnected">
+            连接状态: 未连接
+        </div>
+        
+        <div class="nav-links">
+            <a href="/" class="nav-link">返回控制面板</a>
+        </div>
+        
+        <div class="data-info">
+            <div class="info-card">
+                <div class="info-label">当前温度</div>
+                <div id="currentTemperature" class="info-value">--</div>
+                <div>°C</div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">当前湿度</div>
+                <div id="currentHumidity" class="info-value">--</div>
+                <div>%</div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">光照强度</div>
+                <div id="currentLight" class="info-value">--</div>
+                <div>lux</div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">烟雾浓度</div>
+                <div id="currentSmoke" class="info-value">--</div>
+                <div></div>
+            </div>
+        </div>
+        
+        <div class="controls">
+            <button id="pauseButton">暂停更新</button>
+            <button id="clearButton">清空数据</button>
+            <button id="refreshButton">刷新图表</button>
+        </div>
+        
+        <div class="chart-grid">
+            <div class="chart-container">
+                <canvas id="temperatureChart"></canvas>
+            </div>
+            
+            <div class="chart-container">
+                <canvas id="humidityChart"></canvas>
+            </div>
+            
+            <div class="chart-container">
+                <canvas id="lightChart"></canvas>
+            </div>
+            
+            <div class="chart-container">
+                <canvas id="smokeChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        
+        // 连接状态元素
+        const connectionStatus = document.getElementById('connectionStatus');
+        const pauseButton = document.getElementById('pauseButton');
+        const clearButton = document.getElementById('clearButton');
+        const refreshButton = document.getElementById('refreshButton');
+        
+        // 数据显示元素
+        const currentTemperature = document.getElementById('currentTemperature');
+        const currentHumidity = document.getElementById('currentHumidity');
+        const currentLight = document.getElementById('currentLight');
+        const currentSmoke = document.getElementById('currentSmoke');
+        
+        // 图表变量
+        let temperatureChart, humidityChart, lightChart, smokeChart;
+        let isPaused = false;
+        
+        // 数据存储
+        let temperatureData = [];
+        let humidityData = [];
+        let lightData = [];
+        let smokeData = [];
+        let timestampData = [];
+        
+        // 初始化图表
+        function initCharts() {
+            // 温度图表
+            const tempCtx = document.getElementById('temperatureChart').getContext('2d');
+            temperatureChart = new Chart(tempCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '温度 (°C)',
+                        data: [],
+                        borderColor: 'rgb(255, 99, 132)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.2)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: false
+                        }
+                    }
+                }
+            });
+            
+            // 湿度图表
+            const humCtx = document.getElementById('humidityChart').getContext('2d');
+            humidityChart = new Chart(humCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '湿度 (%)',
+                        data: [],
+                        borderColor: 'rgb(54, 162, 235)',
+                        backgroundColor: 'rgba(54, 162, 235, 0.2)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: false
+                        }
+                    }
+                }
+            });
+            
+            // 光照图表
+            const lightCtx = document.getElementById('lightChart').getContext('2d');
+            lightChart = new Chart(lightCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '光照强度 (lux)',
+                        data: [],
+                        borderColor: 'rgb(255, 206, 86)',
+                        backgroundColor: 'rgba(255, 206, 86, 0.2)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: false
+                        }
+                    }
+                }
+            });
+            
+            // 烟雾图表
+            const smokeCtx = document.getElementById('smokeChart').getContext('2d');
+            smokeChart = new Chart(smokeCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '烟雾浓度',
+                        data: [],
+                        borderColor: 'rgb(75, 192, 192)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: false
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 更新连接状态显示
+        function updateConnectionStatus(connected) {
+            if (connected) {
+                connectionStatus.textContent = '连接状态: 已连接';
+                connectionStatus.className = 'status connected';
+            } else {
+                connectionStatus.textContent = '连接状态: 未连接';
+                connectionStatus.className = 'status disconnected';
+            }
+        }
+        
+        // 格式化时间戳
+        function formatTimestamp(timestamp) {
+            const date = new Date(timestamp);
+            return date.toLocaleTimeString('zh-CN');
+        }
+        
+        // 更新图表数据
+        function updateChartData(data) {
+            if (isPaused) return;
+            
+            // 更新当前数据显示
+            if (data.temperature !== undefined) {
+                currentTemperature.textContent = data.temperature;
+            }
+            if (data.humidity !== undefined) {
+                currentHumidity.textContent = data.humidity;
+            }
+            if (data.light !== undefined) {
+                currentLight.textContent = data.light;
+            }
+            if (data.smoke !== undefined) {
+                currentSmoke.textContent = data.smoke;
+            }
+            
+            // 根据数据类型添加到相应数组
+            if (data.deviceType === 'temperature' && data.temperature !== undefined) {
+                // 同一时间戳的数据只添加一次
+                if (timestampData[timestampData.length-1] !== formatTimestamp(data.ts)) {
+                    timestampData.push(formatTimestamp(data.ts));
+                }
+                
+                temperatureData.push(parseFloat(data.temperature));
+                humidityData.push(parseFloat(data.humidity));
+                
+                // 限制数据点数量，只保留最近50个点
+                if (temperatureData.length > 50) {
+                    temperatureData.shift();
+                    humidityData.shift();
+                    timestampData.shift();
+                }
+                
+                // 更新图表
+                temperatureChart.data.labels = timestampData;
+                temperatureChart.data.datasets[0].data = temperatureData;
+                temperatureChart.update();
+                
+                humidityChart.data.labels = timestampData;
+                humidityChart.data.datasets[0].data = humidityData;
+                humidityChart.update();
+            } 
+            else if (data.deviceType === 'light' && data.light !== undefined) {
+                // 检查是否已存在相同时间戳，避免重复
+                const timeStr = formatTimestamp(data.ts);
+                if (!timestampData.includes(timeStr)) {
+                    timestampData.push(timeStr);
+                }
+                
+                lightData.push(parseFloat(data.light));
+                
+                // 限制数据点数量
+                if (lightData.length > 50) {
+                    lightData.shift();
+                    // 同时移除时间戳，保持同步
+                    if (timestampData.length > 50) {
+                        timestampData.shift();
+                    }
+                }
+                
+                lightChart.data.labels = timestampData;
+                lightChart.data.datasets[0].data = lightData;
+                lightChart.update();
+            }
+            else if (data.deviceType === 'smoke' && data.smoke !== undefined) {
+                // 检查是否已存在相同时间戳
+                const timeStr = formatTimestamp(data.ts);
+                if (!timestampData.includes(timeStr)) {
+                    timestampData.push(timeStr);
+                }
+                
+                smokeData.push(parseFloat(data.smoke));
+                
+                // 限制数据点数量
+                if (smokeData.length > 50) {
+                    smokeData.shift();
+                    // 同时移除时间戳，保持同步
+                    if (timestampData.length > 50) {
+                        timestampData.shift();
+                    }
+                }
+                
+                smokeChart.data.labels = timestampData;
+                smokeChart.data.datasets[0].data = smokeData;
+                smokeChart.update();
+            }
+        }
+        
+        // 清空数据
+        function clearData() {
+            temperatureData = [];
+            humidityData = [];
+            lightData = [];
+            smokeData = [];
+            timestampData = [];
+            
+            temperatureChart.data.labels = [];
+            temperatureChart.data.datasets[0].data = [];
+            temperatureChart.update();
+            
+            humidityChart.data.labels = [];
+            humidityChart.data.datasets[0].data = [];
+            humidityChart.update();
+            
+            lightChart.data.labels = [];
+            lightChart.data.datasets[0].data = [];
+            lightChart.update();
+            
+            smokeChart.data.labels = [];
+            smokeChart.data.datasets[0].data = [];
+            smokeChart.update();
+            
+            // 重置当前数据显示
+            currentTemperature.textContent = '--';
+            currentHumidity.textContent = '--';
+            currentLight.textContent = '--';
+            currentSmoke.textContent = '--';
+        }
+        
+        // 刷新图表
+        function refreshCharts() {
+            // 重新初始化图表
+            temperatureChart.destroy();
+            humidityChart.destroy();
+            lightChart.destroy();
+            smokeChart.destroy();
+            initCharts();
+        }
+        
+        // 切换暂停状态
+        function togglePause() {
+            isPaused = !isPaused;
+            pauseButton.textContent = isPaused ? '继续更新' : '暂停更新';
+        }
+        
+        // Socket.IO 事件处理
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            updateConnectionStatus(true);
+        });
+        
+        socket.on('disconnect', () => {
+            console.log('Disconnected from server');
+            updateConnectionStatus(false);
+        });
+        
+        socket.on('data', (data) => {
+            console.log('Received data:', data);
+            updateChartData(data);
+        });
+        
+        // 接收历史数据
+        socket.on('historical_data', (data) => {
+            console.log('Received historical data:', data);
+            // 用历史数据初始化图表
+            data.reverse().forEach(item => {
+                // 转换时间戳格式
+                const formattedTime = formatTimestamp(item.timestamp);
+                
+                if (item.deviceType === 'temperature') {
+                    temperatureData.push(parseFloat(item.temperature));
+                    humidityData.push(parseFloat(item.humidity));
+                    timestampData.push(formattedTime);
+                    
+                    // 限制数据量
+                    if (temperatureData.length > 50) {
+                        temperatureData.shift();
+                        humidityData.shift();
+                        timestampData.shift();
+                    }
+                }
+            });
+            
+            // 更新图表
+            if (temperatureData.length > 0) {
+                temperatureChart.data.labels = timestampData;
+                temperatureChart.data.datasets[0].data = temperatureData;
+                temperatureChart.update();
+                
+                humidityChart.data.labels = timestampData;
+                humidityChart.data.datasets[0].data = humidityData;
+                humidityChart.update();
+            }
+        });
+        
+        // 按钮事件监听
+        pauseButton.addEventListener('click', togglePause);
+        clearButton.addEventListener('click', clearData);
+        refreshButton.addEventListener('click', refreshCharts);
+        
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            initCharts();
+            updateConnectionStatus(socket.connected);
+        });
+    </script>
+</body>
+</html>
